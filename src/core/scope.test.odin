@@ -17,6 +17,7 @@
 #+build !js
 package core
 
+import "core:log"
 import "core:math"
 import "core:testing"
 
@@ -57,6 +58,15 @@ scope_test_init :: proc(freq_hz: f64) -> Scope {
     return scope
 }
 
+// The same for the tests that hand the beam its samples themselves, past the scope's filters. Without the period
+// average: it would draw them half a period earlier for a delay they didn't go through, see filter_delay.
+scope_test_beam :: proc(freq_hz: f64) -> Scope {
+    scope := init_scope(488, 240)
+    scope.rumble_periods = 0
+    set_scope_freq(&scope, freq_hz)
+    return scope
+}
+
 // Which way a circle's petals point out of the ring, twice the angle anticlockwise on the screen from the
 // right. A sine's two petals are half a turn apart, at twice their angle they point the same way. From the
 // newest turn of a line's points, as long apart in time.
@@ -86,7 +96,7 @@ test_scope_in_tune_stands_still :: proc(t: ^testing.T) {
         return true
     }
 
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
 
     samples: [SCOPE_TEST_FRAME]f32
@@ -108,7 +118,7 @@ test_scope_detuned_drifts :: proc(t: ^testing.T) {
     FREQ :: 440.0
     OFF_HZ :: 0.5
 
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
 
     // The wave is ahead by the phase the note gained on the reference, in the middle of the frame
@@ -130,7 +140,7 @@ test_scope_fast_drift_washes_out :: proc(t: ^testing.T) {
     FREQ :: 880.0
 
     // Half a turn during the frame, from above the stripes keep sinc(0.5) of their contrast
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
 
     samples: [SCOPE_TEST_FRAME]f32
@@ -168,7 +178,7 @@ test_scope_beam_is_continuous :: proc(t: ^testing.T) {
         return
     }
 
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
 
     samples: [SCOPE_TEST_FRAME]f32
@@ -262,7 +272,7 @@ test_scope_lowpass :: proc(t: ^testing.T) {
 
     // The fundamental and the 12th partial of a wave with both, the 12th half as high
     sweep_partials :: proc(lowpass: bool) -> (partials: [2]ScopePartial) {
-        scope := scope_test_init(FREQ)
+        scope := scope_test_beam(FREQ)
         defer destroy_scope(&scope)
         scope.lowpass = lowpass
 
@@ -298,7 +308,7 @@ test_scope_lowpass :: proc(t: ^testing.T) {
 test_scope_persistence :: proc(t: ^testing.T) {
     FREQ :: 220.0
 
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
     scope.persistence_s = 0.05
 
@@ -501,6 +511,102 @@ test_scope_average_lowpass :: proc(t: ^testing.T) {
         worst = max(worst, abs(f64(point.y) - expected) * f64(scope.rows))
     }
     testing.expectf(t, worst < 2, "%v rows off the sine", worst)
+}
+
+@(test)
+test_scope_rumble_taken_out :: proc(t: ^testing.T) {
+    // The last of a fading note, a sine with a rumble under it as high as the sine: the newest sweep's line rides
+    // up and down on the rumble. With the average of the period around each sample taken out it stays on the sine,
+    // where it's drawn without a rumble.
+    FREQ :: 196.0 // G3, its period isn't whole samples
+    RUMBLE_HZ :: 9.0
+    AMP :: 0.05
+    SETTLE_FRAMES :: 10 // the AC coupling's
+
+    // How far the line gets from the sine over a second of frames, in the sine's heights
+    furthest_off_sine :: proc(rumble_periods: int) -> f64 {
+        scope := init_scope(488, 240)
+        defer destroy_scope(&scope)
+
+        scope.rumble_periods = rumble_periods
+        set_scope_freq(&scope, FREQ)
+
+        points: [dynamic][2]f32
+        defer delete(points)
+
+        furthest: f64
+        samples, rumble: [SCOPE_TEST_FRAME]f32
+        for frame in 0 ..< SETTLE_FRAMES + 60 {
+            scope_test_sine(samples[:], FREQ, scope.sample_clock)
+            scope_test_sine(rumble[:], RUMBLE_HZ, scope.sample_clock)
+            for &sample, index in samples {
+                sample = AMP * (sample + rumble[index])
+            }
+            audio_capture_write(&scope, samples[:])
+            update_scope(&scope)
+            if frame < SETTLE_FRAMES do continue
+
+            scope_trace(&scope, &points)
+            for point in points {
+                value := (0.5 - f64(point.y)) / (0.5 * SCOPE_FILL) * f64(scope.level)
+                sine := AMP * math.sin(math.TAU * SCOPE_PERIODS * f64(point.x))
+                furthest = max(furthest, abs(value - sine) / AMP)
+            }
+        }
+        return furthest
+    }
+
+    left_in := furthest_off_sine(0)
+    taken_out := furthest_off_sine(1)
+    log.infof("a %v Hz rumble under G3: the line %.3f of the sine's height off it, taken out %.3f", RUMBLE_HZ, left_in, taken_out)
+    testing.expectf(t, left_in > 0.5, "the rumble left in: the line %v of the sine's height off it", left_in)
+    testing.expectf(t, taken_out < 0.03, "the rumble taken out: the line %v of the sine's height off it", taken_out)
+}
+
+@(test)
+test_scope_period_average_keeps_the_note :: proc(t: ^testing.T) {
+    // A square wave's first partials come out of the period average as they went in, half a span later, its flat
+    // tops flat: in tune, at a period that isn't whole samples and at one near the top of the range, and 20 cents
+    // sharp
+    PARTIALS :: 9
+    SAMPLES :: DEFAULT_SAMPLE_RATE / 10
+
+    // How far what comes out is from what went in at most, in the wave's heights
+    furthest_off_the_wave :: proc(reference_hz, wave_hz: f64) -> f64 {
+        average := ScopePeriodAverage {
+            history = make([]f32, SCOPE_SWEEP_MAX_SAMPLES, context.temp_allocator),
+        }
+        set_period_average(&average, DEFAULT_SAMPLE_RATE / reference_hz)
+
+        input, output: [SAMPLES]f32
+        for &sample, index in input {
+            angle := math.TAU * wave_hz * f64(index) / DEFAULT_SAMPLE_RATE
+            for partial := 1; partial <= PARTIALS && f64(partial) * wave_hz < 0.45 * DEFAULT_SAMPLE_RATE; partial += 2 {
+                sample += f32(math.sin(f64(partial) * angle) / f64(partial))
+            }
+        }
+        output = input
+        take_out_period_average(&average, output[:])
+
+        middle := (average.length - 1) / 2
+        height, furthest: f64
+        for sample, index in input {
+            height = max(height, abs(f64(sample)))
+            if index < average.length do continue
+
+            furthest = max(furthest, abs(f64(output[index]) - f64(input[index - middle])))
+        }
+        return furthest / height
+    }
+
+    for reference_hz in ([]f64{196, 3520}) {
+        in_tune := furthest_off_the_wave(reference_hz, reference_hz)
+        testing.expectf(t, in_tune < 0.02, "%v Hz in tune: %v of its height off", reference_hz, in_tune)
+
+        sharp := furthest_off_the_wave(reference_hz, reference_hz * math.pow(2, 20.0 / 1200))
+        log.infof("a square wave at %v Hz: %.4f of its height off in tune, %.4f 20 cents sharp", reference_hz, in_tune, sharp)
+        testing.expectf(t, sharp < 0.04, "%v Hz 20 cents sharp: %v of its height off", reference_hz, sharp)
+    }
 }
 
 @(test)
@@ -994,7 +1100,7 @@ test_scope_peak_release :: proc(t: ^testing.T) {
 
     // A second of a loud note and 0.4 s of it 20 dB quieter: the peak is down at the quieter note's once the
     // loud one left its SCOPE_PEAK_MIN_PERIODS and the peak glided down over a few SCOPE_PEAK_RELEASE_S
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
 
     samples: [SCOPE_TEST_FRAME]f32
@@ -1019,7 +1125,7 @@ test_scope_peak_holds_over_the_screen :: proc(t: ^testing.T) {
 
     // A note whose peak beats, under the persistence of 11 periods. Every copy on the screen is drawn at the
     // same size, the level doesn't follow the quieter periods down.
-    scope := scope_test_init(FREQ)
+    scope := scope_test_beam(FREQ)
     defer destroy_scope(&scope)
     scope.persistence_s = 0.05
 

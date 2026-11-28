@@ -42,7 +42,8 @@
 
     The input as it comes, a highpass would shift the fundamental against the harmonics, tilt the flat
     top of a square wave and bend a sawtooth. Only the DC is taken out, like the AC coupling of an
-    oscilloscope.
+    oscilloscope, and the rumble under the note, by an average over the reference's period that leaves the
+    note's partials as they are, see SCOPE_RUMBLE_PERIODS.
 
     The low-pass of the scope view and the lamp: two running averages, each over a twelfth of the reference
     period, take out the fine wiggles of the high partials and the hiss and keep the first few partials.
@@ -103,6 +104,15 @@ SCOPE_PEAK_BLOCKS :: 16
 // The corner of the AC coupling, the flat top of an A4 square wave sags under 2%, a low E's under 10%
 SCOPE_AC_COUPLING_HZ :: 2
 
+// Rumble under the note is slower than a sweep, it moves the whole wave up and down from one sweep to the next,
+// and it stays as loud while a note fades into it. The input's average over this many periods of the reference
+// around each sample is taken out of it, see take_out_period_average. Over a period every partial of the note
+// averages to nothing: the note stays as it is, no partial shifts against another and a flat top stays flat.
+// At G3 a 10 Hz rumble keeps 0.4% of its height and a 20 Hz one 2%, under a low E a 20 Hz one a third. A sound
+// under the reference is drawn smaller too, an octave under it at a third.
+// -define:SCOPE_RUMBLE_PERIODS=0 leaves the rumble in.
+SCOPE_RUMBLE_PERIODS :: #config(SCOPE_RUMBLE_PERIODS, 1)
+
 // The low-pass's averages are over the reference period over this, the first partial it cancels
 SCOPE_LOWPASS_HARMONIC :: #config(SCOPE_LOWPASS_HARMONIC, 12)
 SCOPE_LOWPASS_MAX_LENGTH :: 1024 // samples, a twelfth of the period of a 16 Hz note at 192 kHz
@@ -152,6 +162,16 @@ ScopeLowpass :: struct {
     sums:    [2]f64,
 }
 
+// A running average over the reference's periods, taken out of the sample in its middle, see SCOPE_RUMBLE_PERIODS
+ScopePeriodAverage :: struct {
+    span:    f64, // the periods in samples, the average is over this much
+    length:  int, // the whole samples that hold the span, odd, one in the middle. 0 is off.
+    primed:  bool, // the average holds the input, otherwise it starts over filled with the next sample
+    oldest:  int, // where in the history the oldest of the samples is
+    history: []f32,
+    sum:     f64,
+}
+
 
 Scope :: struct {
     using node:          AudioCaptureNode,
@@ -162,6 +182,8 @@ Scope :: struct {
     height_gain:         f32,
     lowpass:             bool, // the scope view's or the lamp's, see the top of the file
     lowpass_filter:      ScopeLowpass,
+    rumble_periods:      int, // SCOPE_RUMBLE_PERIODS, takes effect with the next set_scope_freq
+    period_average:      ScopePeriodAverage,
 
     // How long the beam stays on the screen, the time constant of its decay. 0 keeps the newest sweep
     // only, drawn over again every frame, see redraw_newest_sweep.
@@ -239,6 +261,8 @@ init_scope :: proc(columns, rows: int, sample_rate: f32 = DEFAULT_SAMPLE_RATE) -
     self.chunk = make([]f32, SCOPE_CHUNK_SIZE)
     self.history = make([]f32, SCOPE_TRACE_MAX_SAMPLES)
     self.raw_history = make([]f32, SCOPE_RAW_MAX_SAMPLES)
+    self.rumble_periods = SCOPE_RUMBLE_PERIODS
+    self.period_average.history = make([]f32, SCOPE_SWEEP_MAX_SAMPLES)
     self.average_sums = make([]f32, SCOPE_TRACE_MAX_SAMPLES)
     self.average_weights = make([]f32, SCOPE_TRACE_MAX_SAMPLES)
     self.level = loudness_level(0)
@@ -260,6 +284,7 @@ destroy_scope :: proc(self: ^Scope) {
     delete(self.chunk)
     delete(self.history)
     delete(self.raw_history)
+    delete(self.period_average.history)
     delete(self.average_sums)
     delete(self.average_weights)
 
@@ -281,6 +306,9 @@ set_scope_freq :: proc(self: ^Scope, freq_hz: f64) {
     length := f64(self.sample_rate) / (freq_hz * SCOPE_LOWPASS_HARMONIC) if freq_hz > 0 else 1
     self.lowpass_filter.length = clamp(int(math.round(length)), 1, SCOPE_LOWPASS_MAX_LENGTH)
     self.lowpass_filter.primed = false
+
+    periods_samples := f64(self.rumble_periods) * f64(self.sample_rate) / freq_hz if freq_hz > 0 else 0
+    set_period_average(&self.period_average, periods_samples)
 
     self.average_bins = clamp(int(1 / self.step) if self.step > 0 else 1, SCOPE_CURVE_SAMPLES + 1, SCOPE_SWEEP_MAX_SAMPLES)
 
@@ -331,7 +359,7 @@ clear_average :: proc(self: ^Scope) {
 // before. Kept as they went through at the reference before, they'd be placed by that one's delay and the
 // sweep they were in stepped where they end. The history older than them was the note before too.
 backfill_history :: proc(self: ^Scope) {
-    settle := 2 * self.lowpass_filter.length if self.lowpass else 0
+    settle := filter_settle(self)
     needed := settle + int(math.ceil((1 + scope_trace_sweeps(self)) / self.step)) + SCOPE_CURVE_SAMPLES + 1 if self.step > 0 else 0
     count := min(self.raw_count, needed, int(PITCH_WINDOW_S * f64(self.sample_rate)), len(self.raw_history))
     self.backfilled = count
@@ -345,12 +373,12 @@ backfill_history :: proc(self: ^Scope) {
 
     // Started over like at the input's next sample, and the next ones carry on from these
     self.lowpass_filter.primed = false
-    if !self.lowpass do return
+    self.period_average.primed = false
 
     start := (self.history_next - count + len(self.history)) % len(self.history)
     before_end := min(count, len(self.history) - start)
-    lowpass_samples(&self.lowpass_filter, self.history[start:][:before_end])
-    lowpass_samples(&self.lowpass_filter, self.history[:count - before_end])
+    filter_samples(self, self.history[start:][:before_end])
+    filter_samples(self, self.history[:count - before_end])
 }
 
 clear_screen :: proc(self: ^Scope) {
@@ -418,9 +446,10 @@ update_scope :: proc(self: ^Scope) {
         if self.beam_restart || !self.lowpass {
             self.lowpass_filter.primed = false
         }
-        if self.lowpass {
-            lowpass_samples(&self.lowpass_filter, self.chunk[:count])
+        if self.beam_restart {
+            self.period_average.primed = false
         }
+        filter_samples(self, self.chunk[:count])
 
         if self.persistence_s <= 0 {
             record_samples(self, self.chunk[:count])
@@ -521,8 +550,7 @@ sweeps_to_average :: proc(self: ^Scope, clock, newest: i64) -> (first, unfinishe
     // over with them, see backfill_history
     if self.restart_average {
         self.restart_average = false
-        settle := 2 * i64(self.lowpass_filter.length) if self.lowpass else 0
-        self.averaged_clock = clock - i64(self.backfilled) + settle
+        self.averaged_clock = clock - i64(self.backfilled) + i64(filter_settle(self))
     }
 
     overlap := scope_trace_sweeps(self) - 1
@@ -744,7 +772,7 @@ newest_whole_sweep :: proc(self: ^Scope) -> (start, count: int, clock: i64, swee
     if self.step <= 0 || self.history_count == 0 do return
 
     // The newest sample's clock as it's drawn. The sweep ends by the one before it, that one's the curve's.
-    newest := self.sample_clock - 1 - lowpass_delay(self)
+    newest := self.sample_clock - 1 - filter_delay(self)
     sweeps := scope_trace_sweeps(self)
     sweep = math.floor(f64(newest - 1) * self.step - sweeps)
     first := first_clock_in_sweep(self, sweep) - 2
@@ -806,13 +834,29 @@ newest_sweep :: proc(self: ^Scope) -> (start, count: int, clock: i64, ok: bool) 
     if count <= SCOPE_CURVE_SAMPLES do return
 
     start = (self.history_next - count + len(self.history)) % len(self.history)
-    clock = self.sample_clock - i64(count) - lowpass_delay(self)
+    clock = self.sample_clock - i64(count) - filter_delay(self)
     return start, count, clock, true
 }
 
-// The low-pass's output is the input this many samples before
-lowpass_delay :: proc(self: ^Scope) -> i64 {
-    return i64(self.lowpass_filter.length - 1) if self.lowpass else 0
+// What the filters put out is the input this many samples before: the low-pass's two averages, and the period
+// average's span back to its middle
+filter_delay :: proc(self: ^Scope) -> i64 {
+    delay := i64(self.lowpass_filter.length - 1) if self.lowpass else 0
+    return delay + i64(max(self.period_average.length - 1, 0) / 2)
+}
+
+// The samples the filters take to fill after they start over, see backfill_history
+filter_settle :: proc(self: ^Scope) -> int {
+    settle := 2 * self.lowpass_filter.length if self.lowpass else 0
+    return settle + self.period_average.length
+}
+
+// The samples through the scope's filters, in place: the rumble out, then the low-pass if it's on
+filter_samples :: proc(self: ^Scope, samples: []f32) {
+    take_out_period_average(&self.period_average, samples)
+    if self.lowpass {
+        lowpass_samples(&self.lowpass_filter, samples)
+    }
 }
 
 history_sample :: proc(self: ^Scope, start, offset: int) -> f32 {
@@ -830,7 +874,7 @@ begin_samples :: proc(self: ^Scope, samples: []f32) -> (clock: i64, ok: bool) {
     self.block_length = max(int(math.round(window / SCOPE_PEAK_BLOCKS)), 1)
     self.peak_release = f32(math.exp(-1 / (SCOPE_PEAK_RELEASE_S * f64(self.sample_rate))))
 
-    clock = self.sample_clock - i64(len(samples)) - lowpass_delay(self)
+    clock = self.sample_clock - i64(len(samples)) - filter_delay(self)
     return clock, true
 }
 
@@ -904,6 +948,41 @@ lowpass_samples :: proc(self: ^ScopeLowpass, samples: []f32) {
             sample = f32(self.sums[stage] / f64(self.length))
         }
         self.oldest = (self.oldest + 1) % self.length
+    }
+}
+
+// The average is over span samples, the reference's periods: as many whole samples as hold it with one in the
+// middle, an odd number, the two at its ends count by the part of them inside the span. Off under three samples,
+// and without any.
+set_period_average :: proc(self: ^ScopePeriodAverage, span: f64) {
+    self.span = min(span, f64(len(self.history) - 1))
+    self.length = 2 * int(math.ceil((self.span - 1) / 2)) + 1 if self.span >= 3 else 0
+    self.primed = false
+}
+
+// The samples less the average of the span around each, in place: what comes out is the input from the middle of
+// the span, (length - 1) / 2 samples before the newest. A running sum like the low-pass's averages.
+take_out_period_average :: proc(self: ^ScopePeriodAverage, samples: []f32) {
+    if self.length == 0 do return
+
+    middle := (self.length - 1) / 2
+    outside := 1 - (self.span - f64(self.length - 2)) / 2 // of each end sample, the part past the span
+    for &sample in samples {
+        // Filled with the wave where it is, like the low-pass
+        if !self.primed {
+            slice.fill(self.history[:self.length], sample)
+            self.sum = f64(sample) * f64(self.length)
+            self.oldest = 0
+            self.primed = true
+        }
+
+        self.sum += f64(sample) - f64(self.history[self.oldest])
+        self.history[self.oldest] = sample
+        self.oldest = (self.oldest + 1) % self.length
+
+        ends := f64(sample) + f64(self.history[self.oldest])
+        average := (self.sum - outside * ends) / self.span
+        sample = self.history[(self.oldest + middle) % self.length] - f32(average)
     }
 }
 

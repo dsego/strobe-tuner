@@ -215,12 +215,25 @@ main :: proc() {
         core.set_scope_freq(&scope, note.freq_hz)
         scope.persistence_s = 18 / note.freq_hz // the app's default 18 periods
 
+        // The rumble under the note taken out of a copy of the frame's samples, see core.SCOPE_RUMBLE_PERIODS
+        rumble := core.ScopePeriodAverage {
+            history = make([]f32, core.SCOPE_SWEEP_MAX_SAMPLES),
+        }
+        defer delete(rumble.history)
+        core.set_period_average(&rumble, SAMPLERATE / note.freq_hz)
+
         played_hz := note.freq_hz * math.pow(2, note.cents / 1200)
         chunk: [SCOPE_FRAME]f32
-        sweep, from_above: time.Duration
+        sweep, from_above, rumble_out: time.Duration
         for _ in 0 ..< SCOPE_FRAMES {
             clock := scope.sample_clock
             for &sample, index in chunk do sample = f32(0.5 * math.sin(math.TAU * played_hz * f64(clock + i64(index)) / SAMPLERATE))
+
+            without_rumble := chunk
+            rumble_start := time.tick_now()
+            core.take_out_period_average(&rumble, without_rumble[:])
+            rumble_out += time.tick_since(rumble_start)
+            sink += without_rumble[0]
 
             start := time.tick_now()
             core.sweep_samples(&scope, chunk[:])
@@ -247,6 +260,11 @@ main :: proc() {
             time.duration_microseconds(from_above) / SCOPE_FRAMES,
             lit,
             SCOPE_COLUMNS * SCOPE_ROWS,
+        )
+        fmt.printfln(
+            "Scope %v: the rumble out of a frame's samples %.1f µs",
+            note.name,
+            time.duration_microseconds(rumble_out) / SCOPE_FRAMES,
         )
     }
 
