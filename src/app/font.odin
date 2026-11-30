@@ -68,8 +68,7 @@ ICON_BOLD_CODEPOINTS :: "\ue13c\ue136\ue32a\ue3d4"
 ICON_SLIDERS: cstring : "\U0000e432"
 ICON_PIANO_KEYS: cstring : "\U0000e9c8"
 ICON_GUITAR: cstring : "\U0000ea8a"
-ICON_PINWHEEL: cstring : "\U0000eb9c" // a custom instrument
-ICON_LARGE_CODEPOINTS :: "\U0000e432\U0000e9c8\U0000ea8a\U0000eb9c"
+ICON_LARGE_CODEPOINTS :: "\U0000e432\U0000e9c8\U0000ea8a"
 
 // All the text is rasterized at exactly the size it's drawn at on this screen, a scaled atlas is soft or
 // jagged. Point sizes, whole pixels at 1x, 2x and 3x.

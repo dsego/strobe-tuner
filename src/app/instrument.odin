@@ -244,37 +244,31 @@ setup_label :: proc(setup: Setup) -> string {
     return name
 }
 
-// In the bottom left corner, the piano for every note, the guitar for an instrument's strings or the pinwheel
-// for a custom one's notes, and the label of what's tuned to after it, the icons alone don't say which. A
-// preset's badge stands between them. pos is the left edge and the middle. Tapping any of them opens the sheet.
+// In the bottom left corner, a built-in instrument's icon, the piano for every note or the guitar for an
+// instrument's strings, and the label of what's tuned to after it, the icons alone don't say which. A preset
+// has its badge in the icon's place. pos is the left edge and the middle. Tapping either opens the sheet.
 gui_instrument_button :: proc(pos: [2]f32, config: ^Config) -> bool {
     LABEL_GAP :: 10
     TOUCH_HEIGHT :: 48
 
     setup := current_setup(config)
-    icon := ICON_GUITAR
-    if setup.instrument == .CHROMATIC {
-        icon = ICON_PIANO_KEYS
-    }
-    if setup.instrument == .CUSTOM {
-        icon = ICON_PINWHEEL
-    }
-
-    draw_icon(icon, {pos.x, pos.y - ICON_LARGE_SIZE / 2}, icon_color, .LARGE)
-
-    label_x := pos.x + ICON_LARGE_SIZE + LABEL_GAP
+    label_x := pos.x
     preset, is_preset := setup.preset.?
     if is_preset {
         badge := preset_badge(preset)
-        draw_badge(badge, {label_x, pos.y})
+        draw_badge(badge, pos)
         label_x += badge_width(badge) + BADGE_GAP
+    } else {
+        icon := ICON_PIANO_KEYS if setup.instrument == .CHROMATIC else ICON_GUITAR
+        draw_icon(icon, {pos.x, pos.y - ICON_LARGE_SIZE / 2}, icon_color, .LARGE)
+        label_x += ICON_LARGE_SIZE + LABEL_GAP
     }
 
     label := fmt.ctprintf("%s", setup_label(setup))
     label_width := measure_label(pixel_fonts.label, label, 1).x
     draw_label(pixel_fonts.label, label, {label_x, pos.y - LABEL_SIZE / 2}, text_color_light, 1)
 
-    // The icon and the label, a little past them on each side
+    // The icon or the badge and the label, a little past them on each side
     return gui_button({pos.x - 12, pos.y - TOUCH_HEIGHT / 2, label_x + label_width + 12 - (pos.x - 12), TOUCH_HEIGHT})
 }
 
