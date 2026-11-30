@@ -1,24 +1,7 @@
 # Ideas
 
-Features and code changes that aren't planned yet. Nothing here is decided.
-
-## Stripe fade from the samples
-
-Built on the `slat-strobe` branch on 2026-11-06, see `src/core/strobe_slats.odin` and the README's Stripe
-fade. It replaced the SNR fade with the bands' noise floors and the noise between partials, and the readout,
-the note hold and the trace go by it too. What's still open:
-
-- The hard cases: a noisy room, hiss, mains hum, a soft note, a long fade lit to the end, a string tuned
-  quickly through two notes (a retune starts the measurements over, a dip of a few periods), and a hummed or
-  sung note: a phase coherence fade tried on 2026-10-05 took a voice's waver for noise and grayed a hum's 4×
-  (it compared windows apart without following the drift, the measurements here turn with the frame's advance).
-- Gone with the SNR fade and not missed so far: the fade of stripes moving too fast for the screen (on a fast
-  drift they could seem to turn backwards) and the off-note fade of the brightness (the edges still soften by
-  the shader's amp).
-- Tried and dropped on the way: a strobe drawn from the slots alone (it vibrated on bass at the lock-in's
-  speed), the noise from the positive and negative halves of 64 slots a period (it doesn't average down and
-  let fading partials go early), and measurements one period long (a box lets a 2nd partial a few cents off
-  into the 1× track 40 dB under it, louder than a low string's fundamental).
+Features and code changes that aren't planned yet. Nothing here is decided. What was built or dropped is at
+the bottom, under Done or dropped.
 
 ## Steady rotation far from a locked note
 
@@ -64,21 +47,6 @@ stripe's speed is the strobe's only cue for distance, and it takes practice to r
   (Off, Numbers, Triangles), not both on the tracks. Tried first behind a `-define` on the flat and
   curved tracks, live on the Paramount sample.
 
-## Partial next to the readout
-
-When the fundamental dies down under a partial, the readout gives way to that partial's track for its
-cents, the note and the strobe stay on the note played. A small "×2" next to the readout could say which
-track the cents come from.
-
-Tried from 2026-10-07 to 10-09 and dropped: the strobe moved up to the partial so its tracks counted from
-it, 1× the partial, and a pluck brought it back. A ukulele's C4 walked up to C8: a beat null in the
-fundamental's track lasts one frame, the readout gave way to a partial's track still reading over 16 dB,
-and the target followed it in that frame. The fresh tracks did the same from there, C4 to C6 to C8 inside
-a second. On C8 nothing hears the string between plucks, so no pluck brought it back, and the pitch
-detection's C4 couldn't, the target only changes when the detected note does. The way back was noise too,
-a tail's level wobbling counted as a pluck. The readout's own 20 dB "faded" rule flips on the same
-one-frame null, it still does.
-
 ## In-tune cues
 
 A visual cue once the readout holds within a cent for 0.3 s, left for later. A haptic tap on the phone
@@ -115,11 +83,6 @@ target beats by itself.
 - A note's offset stops at ±25 cents, a stretched treble runs to +30 cents and more at the top. The
   tracks' offsets reach ±50 but are the same for every note.
 - The curve depends on the piano, its strings' inharmonicity measured on a few notes.
-
-## Desktop on SDL
-
-SDL3 is the one renderer now, it brings what the desktop is missing: text input, dropped files, open
-dialogs and a resizable window. Linux hasn't run it on real hardware yet.
 
 ## Scroll to change the note
 
@@ -513,3 +476,48 @@ shown in 2026 lights its whole display in a color picked for each preset, ten to
 - Something other than the strobe's colors, so it keeps the look picked: a pill around the corner's preset
   name, or a mark in a color of each preset's own. The main screen's controls are their labels alone so far,
   dots on the display button were dropped as too much.
+
+# Done or dropped
+
+No longer ideas: built, or tried and let go. Kept for what was learned on the way.
+
+## Stripe fade from the samples
+
+Built on the `slat-strobe` branch on 2026-11-06, see `src/core/strobe_slats.odin` and the README's Stripe
+fade. It replaced the SNR fade with the bands' noise floors and the noise between partials, and the readout,
+the note hold and the trace go by it too. What's still open:
+
+- The hard cases: a noisy room, hiss, mains hum, a soft note, a long fade lit to the end, a string tuned
+  quickly through two notes (a retune starts the measurements over, a dip of a few periods), and a hummed or
+  sung note: a phase coherence fade tried on 2026-10-05 took a voice's waver for noise and grayed a hum's 4×
+  (it compared windows apart without following the drift, the measurements here turn with the frame's advance).
+- Gone with the SNR fade and not missed so far: the fade of stripes moving too fast for the screen (on a fast
+  drift they could seem to turn backwards) and the off-note fade of the brightness (the edges still soften by
+  the shader's amp).
+- Tried and dropped on the way: a strobe drawn from the slots alone (it vibrated on bass at the lock-in's
+  speed), the noise from the positive and negative halves of 64 slots a period (it doesn't average down and
+  let fading partials go early), and measurements one period long (a box lets a 2nd partial a few cents off
+  into the 1× track 40 dB under it, louder than a low string's fundamental).
+
+## Partial next to the readout
+
+Dropped 2026-11-26: the readout stays on its own track as the fundamental dies down, its last reading in
+gray until the track is fully lit again, and never takes a partial's cents. Nothing is left to label.
+
+Before that the readout gave way to a partial's track for its cents when the fundamental died down under
+it, the note and the strobe stayed on the note played. A small "×2" next to the readout would have said
+which track the cents came from.
+
+Tried from 2026-10-07 to 10-09 and dropped: the strobe moved up to the partial so its tracks counted from
+it, 1× the partial, and a pluck brought it back. A ukulele's C4 walked up to C8: a beat null in the
+fundamental's track lasts one frame, the readout gave way to a partial's track still reading over 16 dB,
+and the target followed it in that frame. The fresh tracks did the same from there, C4 to C6 to C8 inside
+a second. On C8 nothing hears the string between plucks, so no pluck brought it back, and the pitch
+detection's C4 couldn't, the target only changes when the detected note does. The way back was noise too,
+a tail's level wobbling counted as a pluck. The readout's own 20 dB "faded" rule flipped on the same
+one-frame null.
+
+## Desktop on SDL
+
+SDL3 is the one renderer now, it brings what the desktop is missing: text input, dropped files, open
+dialogs and a resizable window. Linux hasn't run it on real hardware yet.
