@@ -90,10 +90,25 @@ tuning the phone lies on a desk or a stand. Candidates:
 - Green note name within the tolerance, the strobe itself stays unchanged.
 - A short buzz or ping with it, other tuners have one. The microphone hears it, the strobe may twitch.
 
-## Audible beating mode
+## Tuning by ear
 
-A tone or click through headphones whose rate follows the pitch error and stops when in tune. Also the
-path to real VoiceOver support later.
+Sound that helps tune, for blind and low-vision players first and the path to real VoiceOver support.
+Nothing in the app plays sound yet, audio output on every platform comes before either of these. On the
+phone a recording session plays through the earpiece unless it asks for the loudspeaker.
+
+1. A reference tone at the target note, first, buyers ask for it. The string beats against it and the
+   beats slow to nothing in tune, one a second at A4 is 4 cents, as fine as the strobe. Through the
+   speaker the microphone hears the tone, a partial exactly on the target, and the strobe would show it
+   in tune. Headphones, or the strobe stops listening while the tone plays.
+2. A glide to the target. The tuner listens to a note, plays a tone from the pitch it heard to the
+   target, holds the target a moment, then listens again. Listening and playing take turns, so the
+   microphone never hears the tone and the speaker works. The glide tells the way and how far, down when
+   sharp, longer the further off. Two tones one after the other are hard to tell apart under 5 to 10
+   cents, so the glide only gets close. The held target does the last cents, the string still ringing
+   beats against it. How long it listens and holds is a setting.
+
+A click through headphones whose rate follows the lock-in's drift isn't needed beside the glide, the held
+target beats by itself.
 
 ## Piano stretch tuning
 
