@@ -50,6 +50,10 @@ https://www.gnu.org/licenses/gpl-3.0.en.html
 ### Third-Party Resources
 
 
+- [Odin](https://odin-lang.org/) programming language, its runtime and core library <br />
+Copyright (c) 2016-2025 Ginger Bill <br />
+Zlib license <br />
+
 - [PortAudio](https://portaudio.com/) ring buffer, ported to Odin <br />
 Portable Real-Time Audio Library <br />
 Copyright (c) 1999-2011 Ross Bencina, Phil Burk <br />
