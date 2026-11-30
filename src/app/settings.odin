@@ -110,8 +110,21 @@ gui_settings_dropdown :: proc(
     left_pad: f32 = 12,
     down := false,
     dividers: []int = nil,
+    badges: []Badge = nil,
 ) {
-    if gui_dropdown({rect.x, rect.y}, rect.width, options, selected, open^ == dropdown, left_pad, rect.height, down, dividers) {
+    is_open := gui_dropdown(
+        {rect.x, rect.y},
+        rect.width,
+        options,
+        selected,
+        open^ == dropdown,
+        left_pad,
+        rect.height,
+        down,
+        dividers,
+        badges,
+    )
+    if is_open {
         open^ = dropdown
     } else if open^ == dropdown {
         open^ = .NONE

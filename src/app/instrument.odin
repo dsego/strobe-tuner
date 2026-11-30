@@ -202,23 +202,30 @@ custom_strings :: proc(config: ^Config, preset: int) -> []int {
     return semitones
 }
 
+// A preset's color, its number stands on it in the bottom left corner and on the sheet's menu. It tells at a
+// glance which preset is on, two guitars in the same tuning read the same otherwise. Fixed by the slot: the
+// note colors' green, blue, pink and red, apart from each other and from the locked note's violet, a selected
+// option's yellow and the warning's amber.
+PRESET_COLORS :: [PRESET_SLOTS]u32{0x40CD6DFF, 0x6198FFFF, 0xE76FC8FF, 0xFF6F66FF}
+
+// The preset's number on its color, P1 for the first
+preset_badge :: proc(preset: int) -> Badge {
+    colors := PRESET_COLORS
+    return {fmt.tprintf("P%d", preset + 1), gfx.hex(colors[preset])}
+}
+
 // For the bottom left corner, in capitals: the instrument's name, or its abbreviation
 // before a tuning other than the standard one or a transpose's key, the key keeps its flat, and a capo's
-// fret after it. After a preset's number. Lives until the end of the frame.
+// fret after it. A preset's number goes before it on its badge. Lives until the end of the frame.
 setup_label :: proc(setup: Setup) -> string {
     names := INSTRUMENT_NAMES
     abbreviations := INSTRUMENT_ABBREVIATIONS
     keys := TRANSPOSE_KEYS
-    prefix := ""
-    preset, has_preset := setup.preset.?
-    if has_preset {
-        prefix = fmt.tprintf("P%d - ", preset + 1)
-    }
 
     // A Bb instrument, the way it's said
     transpose := transpose_key(setup)
     if transpose != 0 {
-        return fmt.tprintf("%s%s IN %s", prefix, abbreviations[setup.instrument], keys[transpose])
+        return fmt.tprintf("%s IN %s", abbreviations[setup.instrument], keys[transpose])
     }
 
     // A tuning other than the instrument's standard one
@@ -234,12 +241,12 @@ setup_label :: proc(setup: Setup) -> string {
         name = fmt.tprintf("%s · %d", name, capo)
     }
 
-    return strings.concatenate({prefix, name}, context.temp_allocator)
+    return name
 }
 
 // In the bottom left corner, the piano for every note, the guitar for an instrument's strings or the pinwheel
-// for a custom one's notes, and the label of what's tuned to after it, the icons alone don't say which. pos is
-// the left edge and the middle. Tapping either opens the sheet.
+// for a custom one's notes, and the label of what's tuned to after it, the icons alone don't say which. A
+// preset's badge stands between them. pos is the left edge and the middle. Tapping any of them opens the sheet.
 gui_instrument_button :: proc(pos: [2]f32, config: ^Config) -> bool {
     LABEL_GAP :: 10
     TOUCH_HEIGHT :: 48
@@ -255,8 +262,15 @@ gui_instrument_button :: proc(pos: [2]f32, config: ^Config) -> bool {
 
     draw_icon(icon, {pos.x, pos.y - ICON_LARGE_SIZE / 2}, icon_color, .LARGE)
 
-    label := fmt.ctprintf("%s", setup_label(setup))
     label_x := pos.x + ICON_LARGE_SIZE + LABEL_GAP
+    preset, is_preset := setup.preset.?
+    if is_preset {
+        badge := preset_badge(preset)
+        draw_badge(badge, {label_x, pos.y})
+        label_x += badge_width(badge) + BADGE_GAP
+    }
+
+    label := fmt.ctprintf("%s", setup_label(setup))
     label_width := measure_label(pixel_fonts.label, label, 1).x
     draw_label(pixel_fonts.label, label, {label_x, pos.y - LABEL_SIZE / 2}, text_color_light, 1)
 
@@ -458,9 +472,9 @@ gui_instrument_dropdown :: proc(open: ^Dropdown, rect: gfx.Rect, config: ^Config
     // A line between the built-in instruments and the presets
     dividers := []int{BUILT_IN_INSTRUMENTS}
 
-    options := instrument_and_preset_options(config)
+    options, badges := instrument_and_preset_options(config)
     selected := current
-    gui_settings_dropdown(open, .INSTRUMENT, rect, options, &selected, down = true, dividers = dividers)
+    gui_settings_dropdown(open, .INSTRUMENT, rect, options, &selected, down = true, dividers = dividers, badges = badges)
     if selected == current do return false
 
     if selected >= BUILT_IN_INSTRUMENTS {
@@ -473,19 +487,21 @@ gui_instrument_dropdown :: proc(open: ^Dropdown, rect: gfx.Rect, config: ^Config
     return true
 }
 
-// The built-in instruments, then the preset slots by number with what's in them like the corner. An unused
-// slot is chromatic as it starts, its instrument is picked under it.
-instrument_and_preset_options :: proc(config: ^Config) -> []GuiOption {
-    options := instrument_options(BUILT_IN_INSTRUMENTS, PRESET_SLOTS)
+// The built-in instruments, then the preset slots with what's in them like the corner, each after its number
+// on a badge, the built-in ones have none. An unused slot is chromatic as it starts, its instrument is picked
+// under it.
+instrument_and_preset_options :: proc(config: ^Config) -> (options: []GuiOption, badges: []Badge) {
+    options = instrument_options(BUILT_IN_INSTRUMENTS, PRESET_SLOTS)
+    badges = make([]Badge, len(options), context.temp_allocator)
     for slot in 0 ..< PRESET_SLOTS {
         option := BUILT_IN_INSTRUMENTS + slot
         held := preset_setup(config, slot)
         empty := held.instrument == .CHROMATIC && transpose_key(held) == 0 && config.note_offset_counts[slot] == 0
-        held.preset = nil // without the P1 in front
         summary := "Empty" if empty else setup_label(held)
-        options[option] = {i32(option), fmt.tprintf("Preset %d - %s", slot + 1, summary)}
+        options[option] = {i32(option), summary}
+        badges[option] = preset_badge(slot)
     }
-    return options
+    return
 }
 
 // The first count instruments by name, and room after them for extra options. Lives until the end of the frame.

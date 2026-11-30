@@ -48,14 +48,19 @@ test_custom_strings :: proc(t: ^testing.T) {
     testing.expect_value(t, len(tuning_strings(&config)), 0)
 }
 
-// The menu on top lists the built-in instruments without custom, then the presets
+// The menu on top lists the built-in instruments without custom, then the presets, each after its number on
+// a badge
 @(test)
 test_instrument_and_preset_options :: proc(t: ^testing.T) {
     config := config_defaults
     config.preset_instruments[1] = .CUSTOM
-    options := instrument_and_preset_options(&config)
+    options, badges := instrument_and_preset_options(&config)
     testing.expect_value(t, len(options), BUILT_IN_INSTRUMENTS + PRESET_SLOTS)
+    testing.expect_value(t, len(badges), len(options))
     testing.expect_value(t, options[BUILT_IN_INSTRUMENTS - 1].label, "Baritone ukulele")
-    testing.expect_value(t, options[BUILT_IN_INSTRUMENTS].label, "Preset 1 - Empty")
-    testing.expect_value(t, options[BUILT_IN_INSTRUMENTS + 1].label, "Preset 2 - CUSTOM")
+    testing.expect_value(t, badges[BUILT_IN_INSTRUMENTS - 1].text, "")
+    testing.expect_value(t, options[BUILT_IN_INSTRUMENTS].label, "Empty")
+    testing.expect_value(t, badges[BUILT_IN_INSTRUMENTS].text, "P1")
+    testing.expect_value(t, options[BUILT_IN_INSTRUMENTS + 1].label, "CUSTOM")
+    testing.expect_value(t, badges[BUILT_IN_INSTRUMENTS + 1].text, "P2")
 }

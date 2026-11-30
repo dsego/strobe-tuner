@@ -132,7 +132,7 @@ gui_pick_display :: proc(pos: [2]f32, type: ^StrobeDisplayType, open: ^bool) {
     options := display_menu_options()
 
     // The press that opened it is the button's, the touch area reaches over the first option
-    picked, was_picked := draw_dropdown_menu(menu, options[:], nil)
+    picked, was_picked := draw_dropdown_menu(menu, options[:], dividers = nil, badges = nil)
     if was_picked && was_open {
         type^ = StrobeDisplayType(picked)
         open^ = false
@@ -154,6 +154,33 @@ gui_lock_toggle :: proc(center: [2]f32, locked: bool) -> bool {
     draw_label(pixel_fonts.label, LABEL, center - label_size / 2, text_color_dark, 1)
 
     return gui_button({rect.x, center.y - TOUCH_HEIGHT / 2, rect.width, TOUCH_HEIGHT})
+}
+
+
+// A short text on a color of its own, a preset's number. No text is no badge.
+Badge :: struct {
+    text:  string,
+    color: gfx.Color,
+}
+
+BADGE_HEIGHT :: 18
+BADGE_PADDING :: 5 // left and right of the text
+BADGE_GAP :: 8 // to the label after it
+
+// Its corners only a little rounded, a label to read and not a button like the pills
+BADGE_RADIUS :: f32(#config(BADGE_RADIUS, 4))
+
+badge_width :: proc(badge: Badge) -> f32 {
+    return measure_label(pixel_fonts.label, fmt.ctprintf("%s", badge.text), 1).x + 2 * BADGE_PADDING
+}
+
+// pos is the left edge and the middle, the text on the line of a label drawn from the same middle
+draw_badge :: proc(badge: Badge, pos: [2]f32) {
+    rect := gfx.Rect{pos.x, pos.y - BADGE_HEIGHT / 2, badge_width(badge), BADGE_HEIGHT}
+    gfx.draw_rounded_rect(rect, BADGE_RADIUS, badge.color)
+
+    text := fmt.ctprintf("%s", badge.text)
+    draw_label(pixel_fonts.label, text, {rect.x + BADGE_PADDING, pos.y - LABEL_SIZE / 2}, text_color_dark, 1)
 }
 
 
@@ -346,11 +373,12 @@ gui_dropdown :: proc(
     height: f32 = 24,
     down := false, // the menu opens under the button, it's drawn after the controls below it
     dividers: []int = nil, // the options with a line above them, each starts a group
+    badges: []Badge = nil, // one an option before its label, a preset's number, see option_badge
 ) -> bool {
     button_rect := gfx.Rect{position.x, position.y, width, height}
-    draw_dropdown_button(button_rect, options[selected^].label, left_pad)
+    draw_dropdown_button(button_rect, options[selected^].label, option_badge(badges, selected^), left_pad)
 
-    is_open, picked := gui_dropdown_menu(button_rect, options, open, down, dividers)
+    is_open, picked := gui_dropdown_menu(button_rect, options, open, down, dividers, badges)
     index, was_picked := picked.?
     if was_picked {
         selected^ = index
@@ -366,6 +394,7 @@ gui_dropdown_menu :: proc(
     open: bool,
     down := false,
     dividers: []int = nil,
+    badges: []Badge = nil,
 ) -> (
     is_open: bool,
     picked: Maybe(int),
@@ -382,12 +411,19 @@ gui_dropdown_menu :: proc(
     menu_rect := dropdown_menu_rect(button_rect, len(options), dividers, opens_down)
     if !dropdown_press(open, button_rect, menu_rect, opens_down) do return
 
-    index, was_picked := draw_dropdown_menu(menu_rect, options, dividers)
+    index, was_picked := draw_dropdown_menu(menu_rect, options, dividers, badges)
     if was_picked {
         gui.menu_open = false
         return false, index
     }
     return true, nil
+}
+
+// The option's badge, none without badges or with an empty one
+option_badge :: proc(badges: []Badge, index: int) -> Badge {
+    if index >= len(badges) do return {}
+
+    return badges[index]
 }
 
 // A dropdown's button as wide as its widest option and the caret after it, it keeps its width as the option
@@ -400,12 +436,19 @@ dropdown_width :: proc(options: []GuiOption, left_pad: f32 = 12) -> f32 {
     return left_pad + widest + DROPDOWN_LABEL_GAP + DROPDOWN_CARET_WIDTH
 }
 
-draw_dropdown_button :: proc(rect: gfx.Rect, label: string, left_pad: f32) {
+draw_dropdown_button :: proc(rect: gfx.Rect, label: string, badge: Badge, left_pad: f32) {
     gfx.draw_pill(rect, pill_dark)
     draw_centered_icon(ICON_CARET_DOWN, {rect.x + rect.width - DROPDOWN_CARET_WIDTH, rect.y, ICON_SIZE, rect.height}, icon_color)
 
-    fitted := fit_label(pixel_fonts.label, label, rect.width - left_pad - DROPDOWN_CARET_WIDTH - DROPDOWN_LABEL_GAP)
-    draw_label(pixel_fonts.label, fitted, {rect.x + left_pad, rect.y + (rect.height - LABEL_SIZE) / 2}, text_color_light, 1)
+    label_x := rect.x + left_pad
+    if badge.text != "" {
+        draw_badge(badge, {label_x, rect.y + rect.height / 2})
+        label_x += badge_width(badge) + BADGE_GAP
+    }
+
+    label_end := rect.x + rect.width - DROPDOWN_CARET_WIDTH - DROPDOWN_LABEL_GAP
+    fitted := fit_label(pixel_fonts.label, label, label_end - label_x)
+    draw_label(pixel_fonts.label, fitted, {label_x, rect.y + (rect.height - LABEL_SIZE) / 2}, text_color_light, 1)
 }
 
 // Where the open menu is drawn, the options one under the other with room for the dividers
@@ -458,7 +501,15 @@ dropdown_press :: proc(open: bool, button_rect, menu_rect: gfx.Rect, down: bool)
 }
 
 // The open menu, the option under the finger highlighted and picked by a press
-draw_dropdown_menu :: proc(rect: gfx.Rect, options: []GuiOption, dividers: []int) -> (picked: int, was_picked: bool) {
+draw_dropdown_menu :: proc(
+    rect: gfx.Rect,
+    options: []GuiOption,
+    dividers: []int,
+    badges: []Badge,
+) -> (
+    picked: int,
+    was_picked: bool,
+) {
     // Follows the menu's corners on the first and the last option: rounded all around, then the side facing
     // the other options squared off
     draw_option_highlight :: proc(rect: gfx.Rect, first, last: bool) {
@@ -506,9 +557,17 @@ draw_dropdown_menu :: proc(rect: gfx.Rect, options: []GuiOption, dividers: []int
             draw_option_highlight(option_rect, first, last)
         }
 
-        label := fit_label(pixel_fonts.label, option.label, rect.width - 2 * DROPDOWN_TEXT_INSET)
+        label_x := rect.x + DROPDOWN_TEXT_INSET
+        badge := option_badge(badges, index)
+        if badge.text != "" {
+            draw_badge(badge, {label_x, option_y + DROPDOWN_TEXT_DROP + LABEL_SIZE / 2})
+            label_x += badge_width(badge) + BADGE_GAP
+        }
+
+        label_end := rect.x + rect.width - DROPDOWN_TEXT_INSET
+        label := fit_label(pixel_fonts.label, option.label, label_end - label_x)
         text_color := text_color_hover if hover else text_color_light
-        draw_label(pixel_fonts.label, label, {rect.x + DROPDOWN_TEXT_INSET, option_y + DROPDOWN_TEXT_DROP}, text_color, 1)
+        draw_label(pixel_fonts.label, label, {label_x, option_y + DROPDOWN_TEXT_DROP}, text_color, 1)
 
         // A line in the sheet's colour between the groups
         if divider {
