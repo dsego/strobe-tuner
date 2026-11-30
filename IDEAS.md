@@ -100,108 +100,6 @@ or a string and ↑ and ↓ for an octave, which few find.
 - `gfx` reads only the vertical wheel, two fingers left and right need the horizontal one too, on SDL and
   the web build.
 
-## Pitch detection
-
-The pitch detection only names the note, the strobe's lock-in measures it. NSDF stays, it finds the
-period of the whole wave so a missing fundamental reads right, and its normalization holds up with
-about 2 periods in the window where YIN wants more. YIN, aubio's yinfft and zero crossings would be
-a sideways step, SWIPE′ and the neural ones (CREPE, PESTO) are better at noise than the strobe needs.
-What falls short is around it, in this order:
-
-1. Mains hum lights a note. The high-pass, 60 Hz at the time, took only about 5 dB off 50 Hz, and a higher
-   cutoff wouldn't help, the harmonics alone repeat every 20 ms, the missing fundamental again.
-   A steady hum passes clarity 0.98 and `is_tonal` keeps the noise floor from learning it.
-   Replayed, 50 Hz with harmonics up to 350 Hz and a little hiss at -45 dBFS RMS:
-   - Alone after silence, G1 +35 ¢, strong and lit for good, the floor rises 1 dB a second.
-   - Alone from the start, lit for about 10 s until the warmup's tonal limit lets the floor learn it.
-   - Under the Strat's A2, the pitch detection reads the decaying note sharp, +2 ¢ to +24 ¢, clarity
-     drops from 0.99 to 0.78, the note goes dark at 4.4 s instead of 8.4 s.
-   - Under the bass's A1, the hum 29 dB down, strong ends at 6.3 s instead of 8.4 s, and the decay
-     reads A0 and D0, 50 and 55 Hz only repeat together every 5 Hz. E1 barely moves.
-
-   The fix:
-   - Done, always on, detections within about 8 ¢ of 50 or 60 Hz don't name a note, the grid holds mains
-     to a few cents. No string is tuned there, 50 Hz is G1 +35 ¢, 60 Hz is A♯1 +50 ¢ and the low B1
-     of a seven string or baritone -49 ¢, but a string tuned up or down passes through. Locked or on
-     a string the strobe keeps its note. No exception for an onset, plugging a cable in is one too.
-   - Tried and dropped, a "Mains hum" setting, notches on the mains and its harmonics up to the
-     8th, each 0.6 Hz wider than the one below, before the pitch detection and the strobe. The
-     7th of 50 Hz, 350 Hz, is F4 +4 ¢ at A 440, and at A 444 250 Hz is B3 +5 ¢, so the notches
-     skipped harmonics within 15 ¢ of a note. With the rest gone the 7th is the cleanest thing
-     left of a buzz, after the ukulele's A4 died the tuner lit F3 and F4, where the hum alone
-     reads G1 and the rule above keeps it dark. With the rule and the strobe's hold the note
-     shown under hum was already right throughout, the notches only raised the clarity.
-   - Not a steady tone taken for background, a bowed or held note is one too.
-2. Done, the pitch detection hears up to 5 kHz, a low-pass on its own samples. With white hiss
-   40 dB down the Strat's A2 reads strong 14 times instead of 2, the acoustic's at 35 dB down
-   stays lit to 12 s instead of 2.8 s, the clean recordings don't change.
-3. Done, 60 detections a second and the tuner confirms by time, `NOTE_SWITCH_S` instead of a
-   count, the readout smoothing a time constant, a steady run held to its first detection
-   instead of each previous one. At the old 0.1 s a note shows about 70 ms sooner, 0.20 s
-   instead of 0.27 s, at 0.05 s from 0.12 to 0.15 s, the same notes right everywhere. At 0 the
-   ukulele under hum shows a wrong note 12% of the time.
-4. The window is a fixed 4096 samples, 85 ms. That's 2.3 periods at A0 and 2.6 at a five string
-   bass's low B, the far lags rest on few samples. Measured and it holds, in
-   `test_nsdf_accuracy` A0 and B0 read within 0.05 ¢ as sines and 0.2 ¢ with a weak fundamental
-   under louder partials, the window stays.
-5. Octaves by continuity. The decay of a string can repeat at half its period, the bass's E1
-   reads E2 from about 4 s and the ukulele's A4 reads A5, and the tuner shows the octave. Both
-   peaks are in `NSDF.peaks`. `sandbox/hmm` picks the note with an HMM over all of them, like
-   pYIN, a causal forward pass, clarity^8 as the likelihood, later peaks counting half, a note
-   staying 0.97. Against the tuner on the recordings:
-   - E1 between 4 and 8 s, right 100% instead of 58%, the ukulele's A4 never shown as A5.
-   - It loses notes the tuner keeps, the last A2 of a sequence in hiss or hum 71 to 75% instead
-     of 100%, the A1 under hum after 8 s 47% instead of 100%. The tuner has the strobe's settled
-     track to hold a note, the HMM doesn't.
-   - After 8 s the E1 really repeats at E2, both show E2.
-
-   The HMM as a whole isn't a win, its continuity on the octave is.
-6. A pure sine under 50 Hz in noise shows no note: B0 and E1 with white noise 20 or 10 dB down, all 92
-   of their cases in `sandbox/accuracy`'s stress. The harmonic stack takes a note under
-   `HARMONICS_BASS_HZ` from the bass window only when it scores `HARMONICS_HIGH_DB` (65), and a sine is
-   one harmonic, its score is how far that one peak stands over the noise. It reads noise stacks in the
-   short window instead, weak. Moved into the short window, under `HARMONICS_BASS_HZ=35`, the E1 sine
-   showed on 143 of 150 detections. Strings, saw and square read from their harmonics, it's sub-bass
-   synths and organ pedal flutes.
-
-   Tried and dropped, 2026-11-06, the bass note without the 65: the generated tones all passed, the 3 B0
-   cases in KNOWN_ISSUES.md too, and the lowest two octaves showed about 17 ms sooner. But the ukulele's
-   Bb4 (`ukulele_A#3.wav`) let go into the room's rumble: from 4.4 s the bass window's stacks, Bb0, Eb1,
-   B0 and D1 at 20 to 40 dB, outscored its fade, and from 5.4 to 5.9 s the tuner lit again with nothing
-   playing, 927 wrong detections over its 14 runs instead of none. In summed dB one peak far over the
-   noise and a few peaks a little over it can score the same, the 65 is what tells them apart.
-
-   Tried and dropped, 2026-11-06, the stack scored like a likelihood (Shi et al., "Robust Bayesian Pitch
-   Tracking Based on the Harmonic Model", 2019): each harmonic its peak's power over the background less
-   ln 4096, a sinusoid's charge in BIC, a harmonic without a peak costing as much, and a candidate's stack
-   only as far up as it adds the most. The gates at 30 and 40 dB of that. 72 of the 92 low sines in noise
-   read right, but 500 of the 4,371 generated tones failed and 1,440 of the 1,946 recording runs showed
-   another note instead of 110, the Strat's E2 read E3, the bass's E1 E2 and `paramount_A1.wav` A2 all the
-   way through. As a power a few loud peaks outweigh the rest, and an octave up's 10 harmonics reach twice
-   as high, so a string's loud upper partials would outvote its fundamental and odd harmonics, not traced
-   score by score. The fading ukulele scored 27,
-   its room's rumble 15 to 29. The paper's speech, 70 to 400 Hz in 25 ms, doesn't meet this. Summed in dB
-   the stack trusts a peak far over the background less than a Gaussian likelihood does, and a room makes
-   10 to 15 dB peaks far more often than Gaussian noise.
-
-   Tried and dropped, the smaller version: a detection an octave or two above the followed note
-   left out while the wave repeats better at the followed period and nothing was plucked for
-   half a second. The E1 read right to 12 s, but nothing tells a ringing string from a slur on a
-   trumpet or violin, and the clarities across lags aren't comparable for high notes. A steady
-   sawtooth slurred from A3 to A5 never showed A5, the NSDF read 0.993 at A5's period of 54.5
-   samples and 0.996 at A3's, the parabola misses the sharp peak more at a short lag. A string
-   that reads its octave as it rings out is left as it is.
-
-Dropped: skipping the pitch frames after a pluck, the readout near the note comes from the strobe
-now and it would hold back the first detection. Replacing the broadband SNR gate, clarity does the
-rejection (0.98 is about 17 dB periodic to aperiodic, 0.9 about 10 dB) and the low-pass took the
-hiss out of the level too.
-
-Tried and dropped: compressed magnitudes (Tolonen and Karjalainen), the samples rebuilt with |X|^k
-and their phases so the normalization still matches. It flattens the hiss along with the partials,
-with white hiss 40 dB down the Strat's A2 reads right 13% of the time at k = 0.5 and 83% at 0.75,
-against 100%. Only the bass E1's decay gains, 77% to 90%, fewer octave errors.
-
 ## Handpans on a custom instrument
 
 The custom instrument is built since 2026-11-06, a preset of up to 10 notes picked by hand. What's left for
@@ -521,3 +419,109 @@ one-frame null.
 
 SDL3 is the one renderer now, it brings what the desktop is missing: text input, dropped files, open
 dialogs and a resizable window. Linux hasn't run it on real hardware yet.
+
+## Pitch detection
+
+A record, written while the whole wave (NSDF) named the note. The harmonic stack names it since 2026-11-05
+(`PITCH_HARMONICS`), the whole wave is the second method, and the mains rule under 1 is off unless
+`MAINS_HUM`. What the stack misses is in KNOWN_ISSUES.md.
+
+The pitch detection only names the note, the strobe's lock-in measures it. NSDF stays, it finds the
+period of the whole wave so a missing fundamental reads right, and its normalization holds up with
+about 2 periods in the window where YIN wants more. YIN, aubio's yinfft and zero crossings would be
+a sideways step, SWIPE′ and the neural ones (CREPE, PESTO) are better at noise than the strobe needs.
+What falls short is around it, in this order:
+
+1. Mains hum lights a note. The high-pass, 60 Hz at the time, took only about 5 dB off 50 Hz, and a higher
+   cutoff wouldn't help, the harmonics alone repeat every 20 ms, the missing fundamental again.
+   A steady hum passes clarity 0.98 and `is_tonal` keeps the noise floor from learning it.
+   Replayed, 50 Hz with harmonics up to 350 Hz and a little hiss at -45 dBFS RMS:
+   - Alone after silence, G1 +35 ¢, strong and lit for good, the floor rises 1 dB a second.
+   - Alone from the start, lit for about 10 s until the warmup's tonal limit lets the floor learn it.
+   - Under the Strat's A2, the pitch detection reads the decaying note sharp, +2 ¢ to +24 ¢, clarity
+     drops from 0.99 to 0.78, the note goes dark at 4.4 s instead of 8.4 s.
+   - Under the bass's A1, the hum 29 dB down, strong ends at 6.3 s instead of 8.4 s, and the decay
+     reads A0 and D0, 50 and 55 Hz only repeat together every 5 Hz. E1 barely moves.
+
+   The fix:
+   - Done, always on, detections within about 8 ¢ of 50 or 60 Hz don't name a note, the grid holds mains
+     to a few cents. No string is tuned there, 50 Hz is G1 +35 ¢, 60 Hz is A♯1 +50 ¢ and the low B1
+     of a seven string or baritone -49 ¢, but a string tuned up or down passes through. Locked or on
+     a string the strobe keeps its note. No exception for an onset, plugging a cable in is one too.
+   - Tried and dropped, a "Mains hum" setting, notches on the mains and its harmonics up to the
+     8th, each 0.6 Hz wider than the one below, before the pitch detection and the strobe. The
+     7th of 50 Hz, 350 Hz, is F4 +4 ¢ at A 440, and at A 444 250 Hz is B3 +5 ¢, so the notches
+     skipped harmonics within 15 ¢ of a note. With the rest gone the 7th is the cleanest thing
+     left of a buzz, after the ukulele's A4 died the tuner lit F3 and F4, where the hum alone
+     reads G1 and the rule above keeps it dark. With the rule and the strobe's hold the note
+     shown under hum was already right throughout, the notches only raised the clarity.
+   - Not a steady tone taken for background, a bowed or held note is one too.
+2. Done, the pitch detection hears up to 5 kHz, a low-pass on its own samples. With white hiss
+   40 dB down the Strat's A2 reads strong 14 times instead of 2, the acoustic's at 35 dB down
+   stays lit to 12 s instead of 2.8 s, the clean recordings don't change.
+3. Done, 60 detections a second and the tuner confirms by time, `NOTE_SWITCH_S` instead of a
+   count, the readout smoothing a time constant, a steady run held to its first detection
+   instead of each previous one. At the old 0.1 s a note shows about 70 ms sooner, 0.20 s
+   instead of 0.27 s, at 0.05 s from 0.12 to 0.15 s, the same notes right everywhere. At 0 the
+   ukulele under hum shows a wrong note 12% of the time.
+4. The window is a fixed 4096 samples, 85 ms. That's 2.3 periods at A0 and 2.6 at a five string
+   bass's low B, the far lags rest on few samples. Measured and it holds, in
+   `test_nsdf_accuracy` A0 and B0 read within 0.05 ¢ as sines and 0.2 ¢ with a weak fundamental
+   under louder partials, the window stays.
+5. Octaves by continuity. The decay of a string can repeat at half its period, the bass's E1
+   reads E2 from about 4 s and the ukulele's A4 reads A5, and the tuner shows the octave. Both
+   peaks are in `NSDF.peaks`. `sandbox/hmm` picks the note with an HMM over all of them, like
+   pYIN, a causal forward pass, clarity^8 as the likelihood, later peaks counting half, a note
+   staying 0.97. Against the tuner on the recordings:
+   - E1 between 4 and 8 s, right 100% instead of 58%, the ukulele's A4 never shown as A5.
+   - It loses notes the tuner keeps, the last A2 of a sequence in hiss or hum 71 to 75% instead
+     of 100%, the A1 under hum after 8 s 47% instead of 100%. The tuner has the strobe's settled
+     track to hold a note, the HMM doesn't.
+   - After 8 s the E1 really repeats at E2, both show E2.
+
+   The HMM as a whole isn't a win, its continuity on the octave is.
+6. A pure sine under 50 Hz in noise shows no note: B0 and E1 with white noise 20 or 10 dB down, all 92
+   of their cases in `sandbox/accuracy`'s stress. The harmonic stack takes a note under
+   `HARMONICS_BASS_HZ` from the bass window only when it scores `HARMONICS_HIGH_DB` (65), and a sine is
+   one harmonic, its score is how far that one peak stands over the noise. It reads noise stacks in the
+   short window instead, weak. Moved into the short window, under `HARMONICS_BASS_HZ=35`, the E1 sine
+   showed on 143 of 150 detections. Strings, saw and square read from their harmonics, it's sub-bass
+   synths and organ pedal flutes.
+
+   Tried and dropped, 2026-11-06, the bass note without the 65: the generated tones all passed, the 3 B0
+   cases in KNOWN_ISSUES.md too, and the lowest two octaves showed about 17 ms sooner. But the ukulele's
+   Bb4 (`ukulele_A#3.wav`) let go into the room's rumble: from 4.4 s the bass window's stacks, Bb0, Eb1,
+   B0 and D1 at 20 to 40 dB, outscored its fade, and from 5.4 to 5.9 s the tuner lit again with nothing
+   playing, 927 wrong detections over its 14 runs instead of none. In summed dB one peak far over the
+   noise and a few peaks a little over it can score the same, the 65 is what tells them apart.
+
+   Tried and dropped, 2026-11-06, the stack scored like a likelihood (Shi et al., "Robust Bayesian Pitch
+   Tracking Based on the Harmonic Model", 2019): each harmonic its peak's power over the background less
+   ln 4096, a sinusoid's charge in BIC, a harmonic without a peak costing as much, and a candidate's stack
+   only as far up as it adds the most. The gates at 30 and 40 dB of that. 72 of the 92 low sines in noise
+   read right, but 500 of the 4,371 generated tones failed and 1,440 of the 1,946 recording runs showed
+   another note instead of 110, the Strat's E2 read E3, the bass's E1 E2 and `paramount_A1.wav` A2 all the
+   way through. As a power a few loud peaks outweigh the rest, and an octave up's 10 harmonics reach twice
+   as high, so a string's loud upper partials would outvote its fundamental and odd harmonics, not traced
+   score by score. The fading ukulele scored 27,
+   its room's rumble 15 to 29. The paper's speech, 70 to 400 Hz in 25 ms, doesn't meet this. Summed in dB
+   the stack trusts a peak far over the background less than a Gaussian likelihood does, and a room makes
+   10 to 15 dB peaks far more often than Gaussian noise.
+
+   Tried and dropped, the smaller version: a detection an octave or two above the followed note
+   left out while the wave repeats better at the followed period and nothing was plucked for
+   half a second. The E1 read right to 12 s, but nothing tells a ringing string from a slur on a
+   trumpet or violin, and the clarities across lags aren't comparable for high notes. A steady
+   sawtooth slurred from A3 to A5 never showed A5, the NSDF read 0.993 at A5's period of 54.5
+   samples and 0.996 at A3's, the parabola misses the sharp peak more at a short lag. A string
+   that reads its octave as it rings out is left as it is.
+
+Dropped: skipping the pitch frames after a pluck, the readout near the note comes from the strobe
+now and it would hold back the first detection. Replacing the broadband SNR gate, clarity does the
+rejection (0.98 is about 17 dB periodic to aperiodic, 0.9 about 10 dB) and the low-pass took the
+hiss out of the level too.
+
+Tried and dropped: compressed magnitudes (Tolonen and Karjalainen), the samples rebuilt with |X|^k
+and their phases so the normalization still matches. It flattens the hiss along with the partials,
+with white hiss 40 dB down the Strat's A2 reads right 13% of the time at k = 0.5 and 83% at 0.75,
+against 100%. Only the bass E1's decay gains, 77% to 90%, fewer octave errors.
