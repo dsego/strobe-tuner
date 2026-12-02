@@ -418,11 +418,16 @@ window_hidden :: proc() -> bool {
     return sdl.GetWindowFlags(window.handle) & {.MINIMIZED, .HIDDEN, .OCCLUDED} != {}
 }
 
+// A hidden window looks at its events this often with none coming in. Ctrl-C in a terminal is a signal, SDL
+// only makes it a quit when the events are looked at, and the terminal it's pressed in may cover the window.
+HIDDEN_WAKE_MS :: 250
+
 // Blocks until the window shows again, or quit
 wait_while_hidden :: proc() {
     event: sdl.Event
     for window_hidden() && !window.quit {
-        if sdl.WaitEvent(&event) && (event.type == .QUIT || event.type == .WINDOW_CLOSE_REQUESTED) {
+        woken := sdl.WaitEventTimeout(&event, HIDDEN_WAKE_MS)
+        if woken && (event.type == .QUIT || event.type == .WINDOW_CLOSE_REQUESTED) {
             window.quit = true
         }
     }
