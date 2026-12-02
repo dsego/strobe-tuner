@@ -34,6 +34,27 @@ BLOOM_STRENGTH :: 0.2
 STROBE_BLUR :: true
 MOTION_BLUR :: #config(MOTION_BLUR, true)
 
+// With the Retro glow on, in silence the whole strobe rests dimmer and grayer, like a mechanical strobe's disc
+// while its lamp is out, and whatever sounds lights it, a note or not, the stripes say which, see strobe_lit.
+// 1 and 1 keep the strobe as lit at rest as with sound. -define:STROBE_REST_LIGHTNESS and
+// STROBE_REST_SATURATION to try others.
+STROBE_REST_LIGHTNESS :: f32(#config(STROBE_REST_LIGHTNESS, 0.5))
+STROBE_REST_SATURATION :: f32(#config(STROBE_REST_SATURATION, 0.3))
+
+// The lamp by the input's level, the level meter's: at rest up to the first, fully lit from the second, by the
+// dB in between. The first is where the scope's wave goes flat. Lit by how sure the stripes are instead, a
+// fast run stayed dark, no note in it lasts long enough for its stripes, and every note played dropped the
+// strobe to rest as the tracks started over. -define:STROBE_LIT_FROM_DBFS and STROBE_LIT_FULL_DBFS to try others.
+STROBE_LIT_FROM_DBFS :: f32(#config(STROBE_LIT_FROM_DBFS, -54.0))
+STROBE_LIT_FULL_DBFS :: f32(#config(STROBE_LIT_FULL_DBFS, -30.0))
+
+// The lamp eases toward the level, up over the first and down over the second, a filament warming and its glow
+// dying down: about a third of the way is left after that long. Up at once, every dB the playing rose by showed
+// as a jump and the strobe shimmered between the two levels above. Down slowly, the gaps between notes don't
+// flicker. 0 goes with the level. -define:STROBE_LIT_RISE_MS and STROBE_REST_SAG_MS to try others.
+STROBE_LIT_RISE_MS :: f32(#config(STROBE_LIT_RISE_MS, 200))
+STROBE_REST_SAG_MS :: f32(#config(STROBE_REST_SAG_MS, 800))
+
 StrobeDisplay :: struct {
     background:      gfx.Color,
 
@@ -52,6 +73,10 @@ StrobeDisplay :: struct {
     // the sheet, 0 is no selection.
     selected_track:  int,
     selection:       f32,
+
+    // How lit the whole strobe was when last drawn and when, it sags to rest from there, see strobe_lit
+    lit:             f32,
+    lit_tick:        time.Tick,
 }
 
 // The strobe in the glow's render targets, drawn again as it is while it's the same, see draw_strobe_display
@@ -253,10 +278,37 @@ landing_filter :: proc(color: u32, exposure: f32) -> [3]f32 {
     return filter
 }
 
+// How lit the whole strobe is, 0 at rest to 1: eased toward the input's level, see STROBE_LIT_FROM_DBFS and
+// STROBE_LIT_RISE_MS, also over the time another display showed. At rest in the end, a dark strobe's glow is
+// drawn again as it was.
+strobe_lit :: proc(self: ^StrobeDisplay, pitch: core.PitchInfo) -> f32 {
+    // Nothing measured yet, e.g. without an input, would read as full scale, see gui_level_meter
+    level: f32
+    if pitch.measured {
+        above := pitch.rms_dbfs - STROBE_LIT_FROM_DBFS
+        level = clamp(above / (STROBE_LIT_FULL_DBFS - STROBE_LIT_FROM_DBFS), 0, 1)
+    }
+
+    elapsed_ms := f32(time.duration_milliseconds(time.tick_since(self.lit_tick)))
+    self.lit_tick = time.tick_now()
+
+    ease_ms := STROBE_LIT_RISE_MS if level > self.lit else STROBE_REST_SAG_MS
+    left: f32
+    if ease_ms > 0 {
+        left = math.exp(-elapsed_ms / ease_ms)
+    }
+    self.lit = level + (self.lit - level) * left
+
+    if level == 0 && self.lit < 0.001 do self.lit = 0
+
+    return self.lit
+}
+
 // Lift the background a little, as if some lamp light scatters behind the whole disc.
 // Based on the darkest stripe, the dark stripes of the outer band away from the hotspot,
-// mirrors the light model in the strobe shader.
-glow_background :: proc(background: gfx.Color, glow: GlowParams) -> gfx.Color {
+// mirrors the light model in the strobe shader. lightness and saturation are the strobe's, the scattered light
+// rests with it.
+glow_background :: proc(background: gfx.Color, glow: GlowParams, lightness, saturation: f32) -> gfx.Color {
     MIN_LAMP :: 0.6
     BACKGROUND_LIFT :: 0.25
 
@@ -268,7 +320,7 @@ glow_background :: proc(background: gfx.Color, glow: GlowParams) -> gfx.Color {
     }
 
     luma := darkest.r * 0.299 + darkest.g * 0.587 + darkest.b * 0.114
-    darkest = linalg.lerp([3]f32{luma, luma, luma}, darkest, glow.saturation)
+    darkest = lightness * linalg.lerp([3]f32{luma, luma, luma}, darkest, glow.saturation * saturation)
 
     base := gfx.normalize_color(background).rgb
     lifted := linalg.min(base + BACKGROUND_LIFT * darkest, 1)
@@ -276,13 +328,14 @@ glow_background :: proc(background: gfx.Color, glow: GlowParams) -> gfx.Color {
 }
 
 // See strobe_geometry for the tracks' layout. In the layout's strobe pane at its scale, turned sets the
-// strobe into it a quarter turn, see strobe_upright.
+// strobe into it a quarter turn, see strobe_upright. pitch is the latest detection, its level lights the strobe.
 draw_strobe_display :: proc(
     self: ^StrobeDisplay,
     targets: ^GlowTargets,
     layout: Layout,
     bands: []core.PhaseBand,
     lock_in: ^core.StrobeLockIn,
+    pitch: core.PitchInfo,
     config: ^Config,
 ) {
     rect, scale, turned := layout.strobe, layout.strobe_scale, layout.strobe_turned
@@ -295,6 +348,14 @@ draw_strobe_display :: proc(
     colors := strobe_colors(config)
     glow_enabled := config.strobe_glow
     glow := glow_params(config)
+
+    // Dimmer and grayer at rest, up to the full colors with the input's level. It's the glow's lamp that rests,
+    // without the glow the flat colors are as lit as ever.
+    lit: f32 = 1
+    if glow_enabled do lit = strobe_lit(self, pitch)
+
+    lightness := math.lerp(STROBE_REST_LIGHTNESS, 1, lit)
+    saturation := math.lerp(STROBE_REST_SATURATION, 1, lit)
 
     // Shared by all bands, strobe_tracks fills in the rest
     uniforms := gfx.StrobeUniforms {
@@ -309,6 +370,8 @@ draw_strobe_display :: proc(
         glow_spread     = 1000.0 if shape == .WHEEL else 0.45,
         glow_exposure   = glow.exposure,
         glow_saturation = glow.saturation,
+        lightness       = lightness,
+        saturation      = saturation,
         color_a         = gfx.normalize_color(gfx.hex(colors.x)),
         color_b         = gfx.normalize_color(gfx.hex(colors.y)),
         // The inner edge of the innermost track and the outer edge of the outermost
@@ -329,7 +392,8 @@ draw_strobe_display :: proc(
         // Render the strobe offscreen so the bright parts can bloom over the surroundings. A dark strobe
         // stays the same from frame to frame, what the render targets hold is drawn again.
         ensure_glow_targets(targets, {rect.width, rect.height})
-        frame := GlowFrame{rect, turned, targets.scale, glow_background(self.background, glow), tracks}
+        background := glow_background(self.background, glow, lightness, saturation)
+        frame := GlowFrame{rect, turned, targets.scale, background, tracks}
 
         if frame != self.glow_drawn || self.glow_version != targets.version || gfx.last_frame_dropped() {
             gfx.begin_render_target(targets.scene_rt, frame.background, {rect.x, rect.y}, targets.scale)

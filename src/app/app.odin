@@ -318,10 +318,10 @@ draw_frame :: proc(app: ^App, layout: Layout, reading: Reading, menu_command: Me
     // The arrows are on the strobe, they show above the sheet
     if cover.strobe {
         if cover.strobe_shows {
-            draw_strobe_area(app, layout)
+            draw_strobe_area(app, layout, reading)
         }
     } else if cover.panel {
-        draw_strobe_area(app, layout)
+        draw_strobe_area(app, layout, reading)
         draw_tuning_arrows(&app.strobe_area, &app.measurement.note_target, layout, reading, app.config)
     } else {
         draw_main_screen(app, layout, reading, menu_command)

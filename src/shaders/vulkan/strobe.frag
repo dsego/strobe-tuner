@@ -48,6 +48,8 @@ layout(set = 3, binding = 0) uniform StrobeUniforms {
     float highlight; // 0..1, outlines the track whose sheet is open
     float dim; // 0..1, darkens the other tracks meanwhile
     float min_edge_width; // the narrowest a stripe's edge gets in points, 0 for as amp has it, see main
+    float lightness; // 0..1, the whole strobe's, lower in silence, see STROBE_REST_LIGHTNESS in strobe_display.odin
+    float saturation; // 0..1, and how much of its color is left
     int strobe_blur;
     int motion_blur;
     int glow;
@@ -286,6 +288,9 @@ void main()
     } else {
         rgb = mix(u.color_a.rgb, u.color_b.rgb, signal_value);
     }
+
+    // In silence the whole strobe rests dimmer and grayer, the outline over it stays as it is
+    rgb = u.lightness * mix(vec3(dot(rgb, vec3(0.299, 0.587, 0.114))), rgb, u.saturation);
     float alpha = curved_track;
 
     // The outline follows the arc, the distance to the nearer edge of the track. The edges are where the

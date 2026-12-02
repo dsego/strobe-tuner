@@ -26,7 +26,7 @@ import "../gfx"
 draw_main_screen :: proc(app: ^App, layout: Layout, reading: Reading, menu_command: MenuCommand) {
     config := app.config
 
-    draw_strobe_area(app, layout)
+    draw_strobe_area(app, layout, reading)
     draw_tuning_arrows(&app.strobe_area, &app.measurement.note_target, layout, reading, config)
     draw_tap_toast(&app.strobe_area.toast, config.strobe_display_type, layout.strobe_view)
     draw_note_controls(app, layout, reading, menu_command)
@@ -102,7 +102,7 @@ gui_level_meter :: proc(position: [2]f32, pitch: core.PitchInfo, sample_rate: f3
 
 // The strobe, or the trace or the scope's view in its place. Tapping a track opens its sheet, tapping the scope
 // flips its sweep.
-draw_strobe_area :: proc(app: ^App, layout: Layout) {
+draw_strobe_area :: proc(app: ^App, layout: Layout, reading: Reading) {
     strobe, view := layout.strobe, layout.strobe_view
 
     // The selected track stands out as its sheet comes up
@@ -115,7 +115,7 @@ draw_strobe_area :: proc(app: ^App, layout: Layout) {
 
     switch app.config.strobe_display_type {
     case .STROBE:
-        draw_strobe_with_tracks(app, layout)
+        draw_strobe_with_tracks(app, layout, reading)
     case .TRACE:
         draw_trace_area(app, strobe, view)
     case .SPECTRUM:
@@ -136,13 +136,13 @@ draw_strobe_area :: proc(app: ^App, layout: Layout) {
 // Turned by the lock-in. Tapping a track opens its sheet, in vernier mode every track shows the same pitch and
 // there's nothing to set on one. Off the tracks a tap could have switched the shape, but the flat tracks fill
 // the strobe and there it couldn't switch back.
-draw_strobe_with_tracks :: proc(app: ^App, layout: Layout) {
+draw_strobe_with_tracks :: proc(app: ^App, layout: Layout, reading: Reading) {
     config, strobe := app.config, layout.strobe
     lock_in := app.measurement.strobe_lock_in
     bands := lock_in.bands[:]
 
     strobe_area := &app.strobe_area
-    draw_strobe_display(&strobe_area.strobe, &strobe_area.glow_targets, layout, bands, lock_in, config)
+    draw_strobe_display(&strobe_area.strobe, &strobe_area.glow_targets, layout, bands, lock_in, reading.pitch, config)
 
     if config.strobe_mode == .HARMONIC && !input_missing(app) && gui_button(strobe) {
         track := strobe_track_at(config.strobe_shape, layout, len(bands), gfx.mouse_position())
