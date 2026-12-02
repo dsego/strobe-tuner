@@ -51,10 +51,10 @@ STROBE_LIT_FULL_DBFS :: f32(#config(STROBE_LIT_FULL_DBFS, -30.0))
 // The lamp eases toward the level, up over the first and down over the second, a filament warming and its glow
 // dying down: about a third of the way is left after that long. Up at once, every dB the playing rose by showed
 // as a jump and the strobe shimmered between the two levels above. Down slowly, the gaps between notes don't
-// flicker. Up over 200 felt sluggish. 0 goes with the level. -define:STROBE_LIT_RISE_MS and STROBE_REST_SAG_MS
-// to try others.
+// flicker. Up over 200 felt sluggish, down over 800 the strobe stayed lit too long after a stopped note. 0 goes
+// with the level. -define:STROBE_LIT_RISE_MS and STROBE_REST_SAG_MS to try others.
 STROBE_LIT_RISE_MS :: f32(#config(STROBE_LIT_RISE_MS, 100))
-STROBE_REST_SAG_MS :: f32(#config(STROBE_REST_SAG_MS, 800))
+STROBE_REST_SAG_MS :: f32(#config(STROBE_REST_SAG_MS, 400))
 
 StrobeDisplay :: struct {
     background:      gfx.Color,
