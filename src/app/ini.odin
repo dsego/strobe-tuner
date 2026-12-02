@@ -133,7 +133,7 @@ read_value :: proc(ptr: rawptr, type: ^runtime.Type_Info, written: string) {
     if len(text) == 0 do return
 
     #partial switch info in reflect.type_info_base(type).variant {
-    case reflect.Type_Info_Union:
+    case ^reflect.Type_Info_Union:
         if len(info.variants) != 1 || !reflect.is_integer(info.variants[0]) do return
 
         if text == "nil" {
@@ -145,7 +145,7 @@ read_value :: proc(ptr: rawptr, type: ^runtime.Type_Info, written: string) {
                 reflect.set_union_variant_type_info(any{ptr, type.id}, info.variants[0])
             }
         }
-    case reflect.Type_Info_Enum:
+    case ^reflect.Type_Info_Enum:
         // By its name, or by its number when it's one of the enum's
         value, named := reflect.enum_from_name_any(type.id, strings.trim(text, "\"."))
         number, is_number := strconv.parse_int(text)
@@ -154,7 +154,7 @@ read_value :: proc(ptr: rawptr, type: ^runtime.Type_Info, written: string) {
         } else if is_number && slice.contains(info.values, reflect.Type_Info_Enum_Value(number)) {
             write_int_field(ptr, type.size, number)
         }
-    case reflect.Type_Info_Float:
+    case ^reflect.Type_Info_Float:
         value, is_number := parse_finite_f32(text)
         if is_number {
             if type.size == 8 {
@@ -163,20 +163,20 @@ read_value :: proc(ptr: rawptr, type: ^runtime.Type_Info, written: string) {
                 (^f32)(ptr)^ = value
             }
         }
-    case reflect.Type_Info_Integer:
+    case ^reflect.Type_Info_Integer:
         value, is_number := strconv.parse_int(text)
         if is_number {
             write_int_field(ptr, type.size, value)
         }
-    case reflect.Type_Info_Boolean:
+    case ^reflect.Type_Info_Boolean:
         value, is_bool := strconv.parse_bool(text)
         if is_bool {
             (^bool)(ptr)^ = value
         }
-    case reflect.Type_Info_String:
+    case ^reflect.Type_Info_String:
         // A copy of its own, the map goes at the end
         (^string)(ptr)^ = strings.clone(text)
-    case reflect.Type_Info_Array:
+    case ^reflect.Type_Info_Array:
         items := split_list(text)
         defer delete(items)
 
@@ -190,7 +190,7 @@ read_value :: proc(ptr: rawptr, type: ^runtime.Type_Info, written: string) {
                 runtime.mem_zero(element, info.elem_size)
             }
         }
-    case reflect.Type_Info_Enumerated_Array:
+    case ^reflect.Type_Info_Enumerated_Array:
         items := split_list(text)
         defer delete(items)
 
@@ -295,7 +295,7 @@ write_ini_pairs :: proc(stream: io.Stream, ini_map: ini.Map) -> bool {
 
     for key in keys {
         _, write_err := ini.write_pair(stream, key, section[key])
-        if write_err != .None do return false
+        if write_err != nil do return false
     }
     return true
 }

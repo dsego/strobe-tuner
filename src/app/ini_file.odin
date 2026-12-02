@@ -65,9 +65,9 @@ load_ini :: proc() -> (ini.Map, bool) {
         return nil, false
     }
 
-    ini_map, err, ok := ini.load_map_from_path(ini_path, allocator = context.allocator)
+    ini_map, err := ini.load_map_from_path(ini_path, allocator = context.allocator)
 
-    if !ok {
+    if err != nil {
         fmt.println("Failed to load config file", ini_path, err)
         return nil, false
     }

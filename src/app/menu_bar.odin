@@ -101,7 +101,7 @@ setup_os_menu_bar :: proc(app: ^App) {
         audio.refresh_devices(app.input.capture)
         build_input_list(&app.input, app.config.input_device)
     }
-    app.input.menu = gfx.add_menu("Input", {}, looking, app)
+    app.input.menu = gfx.add_menu("Input", {}, looking, rawptr(app))
 
     gfx.add_window_menu_items({{title = "Strobe Size", key = "0", command = int(MenuCommand.DEFAULT_SIZE)}})
 }
