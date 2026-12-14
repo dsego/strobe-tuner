@@ -34,12 +34,13 @@ BLOOM_STRENGTH :: 0.2
 STROBE_BLUR :: true
 MOTION_BLUR :: #config(MOTION_BLUR, true)
 
-// With the Retro glow on, in silence the whole strobe rests dimmer and grayer, like a mechanical strobe's disc
+// With the Retro glow on, in silence the whole strobe can rest dimmer and grayer, like a mechanical strobe's disc
 // while its lamp is out, and whatever sounds lights it, a note or not, the stripes say which, see strobe_lit.
-// 1 and 1 keep the strobe as lit at rest as with sound. -define:STROBE_REST_LIGHTNESS and
-// STROBE_REST_SATURATION to try others.
-STROBE_REST_LIGHTNESS :: f32(#config(STROBE_REST_LIGHTNESS, 0.5))
-STROBE_REST_SATURATION :: f32(#config(STROBE_REST_SATURATION, 0.3))
+// Off at 1 and 1, the strobe as lit at rest as with sound: at 0.5 and 0.3 its brightness and color changing
+// with the level drew the eye off the stripes. -define:STROBE_REST_LIGHTNESS and STROBE_REST_SATURATION to
+// try others.
+STROBE_REST_LIGHTNESS :: f32(#config(STROBE_REST_LIGHTNESS, 1.0))
+STROBE_REST_SATURATION :: f32(#config(STROBE_REST_SATURATION, 1.0))
 
 // The lamp by the input's level, the level meter's: at rest up to the first, fully lit from the second, by the
 // dB in between. The first is where the scope's wave goes flat. Lit by how sure the stripes are instead, a
@@ -350,8 +351,8 @@ draw_strobe_display :: proc(
     glow_enabled := config.strobe_glow
     glow := glow_params(config)
 
-    // Dimmer and grayer at rest, up to the full colors with the input's level. It's the glow's lamp that rests,
-    // without the glow the flat colors are as lit as ever.
+    // With the rest values under 1, dimmer and grayer at rest, up to the full colors with the input's level. It's
+    // the glow's lamp that rests, without the glow the flat colors are as lit as ever.
     lit: f32 = 1
     if glow_enabled do lit = strobe_lit(self, pitch)
 
