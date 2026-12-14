@@ -169,3 +169,8 @@ https://youtu.be/0-q9gwYZZ1o
 
 An In-Depth look at Lerp, Smoothstep, and Shaping Functions
 https://www.youtube.com/watch?v=YJB1QnEmlTs
+
+
+Tuner (Android, GPLv3): autocorrelation picks the candidate, each harmonic's frequency from its FFT bin's phase a hop apart
+https://codeberg.org/thetwom/Tuner
+https://codeberg.org/thetwom/Tuner/src/branch/master/app/src/main/cpp/pitchfinder/src/accurate_spectrum_peak_frequency.cpp
